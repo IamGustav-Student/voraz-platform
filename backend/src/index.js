@@ -28,6 +28,7 @@ import adminRoutes from './routes/admin.routes.js';
 import superadminRoutes from './routes/superadmin.routes.js';
 import subscriptionRoutes from './routes/subscriptions.routes.js';
 import promosRoutes from './routes/promos.routes.js';
+import internalRoutes from './routes/internal.routes.js';
 
 import { tenantMiddleware } from './middleware/tenant.middleware.js';
 import { getTenantId } from './utils/tenant.js';
@@ -136,6 +137,7 @@ app.get('/api/run-migrations-manual', async (req, res) => {
 
 app.use('/api/superadmin', superadminRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
+app.use('/api/internal', internalRoutes);
 
 app.get('/api/tenant-check', tenantMiddleware, (req, res) => {
     res.json({
