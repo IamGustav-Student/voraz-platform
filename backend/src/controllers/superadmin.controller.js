@@ -705,11 +705,17 @@ export const resetBaseCatalog = async (req, res) => {
       { name: 'New York Cheesecake', desc: 'Receta original con coulis de frutos rojos del bosque.', price: 7200, cat: cDessert, img: 'https://images.unsplash.com/photo-1533134242443-d4fd215305ad?w=800&q=80', badge: 'PREMIUM' }
     ];
 
+    // Sin stock explícito acá quedaba en 0 (default de la columna), y
+    // initializeTenantData() copia ese stock tal cual al catálogo de cada
+    // trial nuevo — todo comercio arrancaba con el menú entero "Agotado"
+    // desde el día uno, sin que nadie lo note hasta el primer pedido real.
+    const DEFAULT_SEED_STOCK = 20;
+
     for (const p of products) {
       if (!p.cat) continue;
       await query(
-        'INSERT INTO products (name, description, price, category_id, image_url, badge, store_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [p.name, p.desc, p.price, p.cat, p.img, p.badge, STORE_ID]
+        'INSERT INTO products (name, description, price, category_id, image_url, badge, store_id, stock) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [p.name, p.desc, p.price, p.cat, p.img, p.badge, STORE_ID, DEFAULT_SEED_STOCK]
       );
     }
 
