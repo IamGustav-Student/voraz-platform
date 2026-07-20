@@ -2,6 +2,7 @@ import { query, pool } from '../config/db.js';
 import { v2 as cloudinary } from 'cloudinary';
 import { getTenantId, getStoreId, getTenantBranding } from '../utils/tenant.js';
 import { sendOrderStatusEmail } from '../utils/mailer.js';
+import { sendOrderStatusUpdate, sendOrderDelivered } from '../services/metaWhatsapp.service.js';
 
 // ── PRODUCTOS ──────────────────────────────────────────────────────────────
 export const getAdminProducts = async (req, res) => {
@@ -464,7 +465,7 @@ export const updateOrderStatus = async (req, res) => {
 
     // 1. Obtener estado actual de la orden con bloqueo
     const orderRes = await client.query(
-      'SELECT id, status, user_id, points_earned, points_redeemed, customer_email, customer_name FROM orders WHERE id = $1 AND store_id = $2 FOR UPDATE',
+      'SELECT id, status, user_id, points_earned, points_redeemed, customer_email, customer_name, customer_phone FROM orders WHERE id = $1 AND store_id = $2 FOR UPDATE',
       [id, storeId]
     );
     if (!orderRes.rows.length) {
@@ -541,6 +542,19 @@ export const updateOrderStatus = async (req, res) => {
           customerName: order.customer_name,
         }).catch((err) => console.error('[Order Status Email Error]', err));
       }).catch((err) => console.error('[Order Status Branding Error]', err));
+    }
+
+    // WhatsApp al CLIENTE — mismas transiciones que el email, pero el
+    // teléfono siempre está presente (a diferencia del email, opcional).
+    if (order.status !== status && ['ready', 'delivering', 'delivered', 'cancelled'].includes(status)) {
+      const tenantId = getTenantId(req);
+      getTenantBranding(tenantId).then((branding) => {
+        const params = { customerName: order.customer_name, orderId: id, brandName: branding.brandName };
+        const send = status === 'delivered'
+          ? sendOrderDelivered(order.customer_phone, params)
+          : sendOrderStatusUpdate(order.customer_phone, { ...params, status });
+        send.catch((err) => console.error('[Order Status WhatsApp Error]', err));
+      }).catch((err) => console.error('[Order Status WhatsApp Branding Error]', err));
     }
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
