@@ -72,6 +72,13 @@ function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState(initialOrder.id);
   const [activeOrderPhone, setActiveOrderPhone] = useState(initialOrder.phone);
+  // ── Resultado de pago al volver de MercadoPago (?payment_status=). Se
+  // captura una sola vez al montar; después se limpia de la URL para que
+  // un refresh no vuelva a mostrar el banner de "pago aprobado".
+  const [paymentReturnStatus, setPaymentReturnStatus] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('payment_status');
+  });
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [earnedPoints, setEarnedPoints] = useState(0);
@@ -90,6 +97,17 @@ function App() {
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetMsg, setResetMsg] = useState({ type: '', text: '' });
   const [resetDone, setResetDone] = useState(false);
+
+  useEffect(() => {
+    if (!paymentReturnStatus) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('payment_status');
+    // MercadoPago también agrega estos, sin uso una vez leídos
+    url.searchParams.delete('payment_id');
+    url.searchParams.delete('collection_status');
+    url.searchParams.delete('merchant_order_id');
+    window.history.replaceState({}, '', url);
+  }, [paymentReturnStatus]);
 
   useEffect(() => {
     // Si ya sabemos que es el root domain, no hace falta chequear
@@ -781,6 +799,7 @@ function App() {
                   orderId={activeOrderId}
                   phone={activeOrderPhone}
                   earnedPoints={earnedPoints}
+                  paymentReturnStatus={paymentReturnStatus}
                   onBack={handleLeaveTracking}
                 />
               )}
