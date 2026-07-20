@@ -319,6 +319,12 @@ export const getGastroRedConfig = async (req, res) => {
       config.mp_access_token_masked = config.mp_access_token ? '••••••••' : '';
     }
     config.mp_token_from_env = !!(process.env.GASTRORED_MP_ACCESS_TOKEN && !config.mp_access_token?.trim());
+    if (config.meta_access_token && config.meta_access_token.length > 8) {
+      config.meta_access_token_masked = config.meta_access_token.slice(0, 6) + '••••••••' + config.meta_access_token.slice(-4);
+    } else {
+      config.meta_access_token_masked = config.meta_access_token ? '••••••••' : '';
+    }
+    delete config.meta_access_token;
     res.json({ status: 'success', data: config });
   } catch (e) { res.status(500).json({ status: 'error', message: e.message }); }
 };
@@ -330,6 +336,7 @@ export const updateGastroRedConfig = async (req, res) => {
     'price_expert_monthly', 'price_expert_annual',
     'trial_days', 'frontend_url', 'backend_url', 'contact_email',
     'looker_studio_url',
+    'meta_enabled', 'meta_access_token', 'meta_phone_id', 'meta_waba_id',
   ];
   try {
     const updates = [];

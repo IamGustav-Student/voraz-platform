@@ -2,6 +2,7 @@ import { pool, query } from '../config/db.js';
 import { getStoreId, getTenantId, getTenantBranding } from '../utils/tenant.js';
 import { notifyNewOrder } from './push.controller.js';
 import { sendOrderConfirmationEmail } from '../utils/mailer.js';
+import { sendOrderConfirmation as sendWhatsappOrderConfirmation } from '../services/metaWhatsapp.service.js';
 
 // Points helper removed as it's now per product
 
@@ -180,6 +181,21 @@ export const createOrder = async (req, res) => {
                 }).catch((err) => console.error('[Order Confirmation Email Error]', err));
             }).catch((err) => console.error('[Order Confirmation Branding Error]', err));
         }
+
+        // WhatsApp de confirmación asíncrono — el teléfono siempre está
+        // presente (es obligatorio), a diferencia del email. Si la plantilla
+        // todavía está pendiente de aprobación o Meta no está configurado,
+        // sendTemplateMessage devuelve null y no rompe nada (el email ya
+        // cubre al cliente).
+        getTenantBranding(tenantId).then((branding) => {
+            sendWhatsappOrderConfirmation(customer_phone, {
+                customerName: customer_name,
+                brandName: branding.brandName,
+                orderId,
+                total: finalTotal,
+                deliveryLabel: order_type === 'delivery' ? '🛵 Delivery' : '🏪 Retiro en local',
+            }).catch((err) => console.error('[Order Confirmation WhatsApp Error]', err));
+        }).catch((err) => console.error('[Order Confirmation WhatsApp Branding Error]', err));
 
         res.status(201).json({ status: 'success', data: { order_id: orderId, final_total: finalTotal, points_earned: totalPointsEarned } });
 
