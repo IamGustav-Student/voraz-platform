@@ -1,6 +1,7 @@
 import { query, pool } from '../config/db.js';
 import { v2 as cloudinary } from 'cloudinary';
-import { getTenantId, getStoreId } from '../utils/tenant.js';
+import { getTenantId, getStoreId, getTenantBranding } from '../utils/tenant.js';
+import { sendOrderStatusEmail } from '../utils/mailer.js';
 
 // ── PRODUCTOS ──────────────────────────────────────────────────────────────
 export const getAdminProducts = async (req, res) => {
@@ -463,7 +464,7 @@ export const updateOrderStatus = async (req, res) => {
 
     // 1. Obtener estado actual de la orden con bloqueo
     const orderRes = await client.query(
-      'SELECT id, status, user_id, points_earned, points_redeemed FROM orders WHERE id = $1 AND store_id = $2 FOR UPDATE',
+      'SELECT id, status, user_id, points_earned, points_redeemed, customer_email, customer_name FROM orders WHERE id = $1 AND store_id = $2 FOR UPDATE',
       [id, storeId]
     );
     if (!orderRes.rows.length) {
@@ -525,6 +526,22 @@ export const updateOrderStatus = async (req, res) => {
 
     await client.query('COMMIT');
     res.json({ status: 'success', data: updateResult.rows[0] });
+
+    // Email al CLIENTE (si dejó su email) — solo en las transiciones que le
+    // importan, y solo si el estado realmente cambió (evita reenvíos si el
+    // admin guarda el mismo estado dos veces).
+    if (order.status !== status && order.customer_email) {
+      const tenantId = getTenantId(req);
+      getTenantBranding(tenantId).then((branding) => {
+        sendOrderStatusEmail({
+          to: order.customer_email,
+          ...branding,
+          orderId: id,
+          status,
+          customerName: order.customer_name,
+        }).catch((err) => console.error('[Order Status Email Error]', err));
+      }).catch((err) => console.error('[Order Status Branding Error]', err));
+    }
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     res.status(500).json({ status: 'error', message: e.message });

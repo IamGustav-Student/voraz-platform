@@ -1,12 +1,13 @@
 import { pool, query } from '../config/db.js';
-import { getStoreId, getTenantId } from '../utils/tenant.js';
+import { getStoreId, getTenantId, getTenantBranding } from '../utils/tenant.js';
 import { notifyNewOrder } from './push.controller.js';
+import { sendOrderConfirmationEmail } from '../utils/mailer.js';
 
 // Points helper removed as it's now per product
 
 export const createOrder = async (req, res) => {
     const {
-        customer_name, customer_phone, order_type,
+        customer_name, customer_phone, customer_email, order_type,
         delivery_address, store_id: bodyStoreId, items, notes, total: frontendTotal,
         user_id, points_redeemed: requestedPoints, payment_method
     } = req.body;
@@ -120,11 +121,11 @@ export const createOrder = async (req, res) => {
         // 5. Insertar Orden
         const orderResult = await client.query(
             `INSERT INTO orders
-             (customer_name, customer_phone, order_type, delivery_address, store_id, total, notes,
+             (customer_name, customer_phone, customer_email, order_type, delivery_address, store_id, total, notes,
               user_id, points_earned, points_redeemed, points_discount, payment_method, status, delivery_cost)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13) RETURNING id`,
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14) RETURNING id`,
             [
-                customer_name, customer_phone, order_type, delivery_address || null, store_id,
+                customer_name, customer_phone, customer_email?.trim() || null, order_type, delivery_address || null, store_id,
                 finalTotal, notes || null, user_id || null, totalPointsEarned,
                 actualPointsRedeemed, pointsDiscount, resolvedPaymentMethod, deliveryCost
             ]
@@ -157,6 +158,28 @@ export const createOrder = async (req, res) => {
 
         // Notificación Push asíncrona para el dueño del comercio
         notifyNewOrder(tenantId, { id: orderId, customer_name, total: finalTotal });
+
+        // Email de confirmación asíncrono para el CLIENTE (si dejó su email)
+        if (customer_email?.trim()) {
+            getTenantBranding(tenantId).then((branding) => {
+                sendOrderConfirmationEmail({
+                    to: customer_email.trim(),
+                    ...branding,
+                    orderId,
+                    customerName: customer_name,
+                    items: items.map((i) => ({
+                        product_name: i.product_name || 'Producto',
+                        quantity: i.quantity,
+                        subtotal: (productsById[i.product_id]?.price || 0) * i.quantity,
+                    })),
+                    subtotal: calculatedSubtotal,
+                    deliveryCost,
+                    total: finalTotal,
+                    orderType: order_type,
+                    address: delivery_address,
+                }).catch((err) => console.error('[Order Confirmation Email Error]', err));
+            }).catch((err) => console.error('[Order Confirmation Branding Error]', err));
+        }
 
         res.status(201).json({ status: 'success', data: { order_id: orderId, final_total: finalTotal, points_earned: totalPointsEarned } });
 
