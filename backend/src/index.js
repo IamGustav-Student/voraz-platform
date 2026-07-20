@@ -267,7 +267,8 @@ app.get('/api/settings', tenantMiddleware, async (req, res) => {
                     t.brand_name,
                     t.brand_favicon_url,
                     ts.primary_color, ts.secondary_color, ts.font_family, ts.logo_url as ts_logo_url, ts.custom_branding_enabled,
-                    ts.loyalty_enabled, ts.points_redeem_value, t.status, t.whatsapp, t.address
+                    ts.loyalty_enabled, ts.points_redeem_value, t.status, t.whatsapp, t.address,
+                    ts.delivery_fee, ts.free_delivery_min
              FROM tenants t
              LEFT JOIN tenant_settings ts ON ts.tenant_id_fk = t.id
              WHERE t.id::text = $1::text OR t.subdomain = $1::text
@@ -296,6 +297,8 @@ app.get('/api/settings', tenantMiddleware, async (req, res) => {
                 status: cfg.status || 'active',
                 whatsapp: cfg.whatsapp || '',
                 address: cfg.address || '',
+                delivery_fee: parseFloat(cfg.delivery_fee) || 0,
+                free_delivery_min: cfg.free_delivery_min != null ? parseFloat(cfg.free_delivery_min) : null,
             }
         });
     } catch {

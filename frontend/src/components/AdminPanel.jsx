@@ -58,7 +58,7 @@ function OrdersTableSkeleton() {
   );
 }
 
-const SECTIONS = ['Dashboard', 'Categorías', 'Productos', 'Promociones', 'Locales', 'Fidelización', 'Videos', 'Noticias', 'Pedidos', 'MercadoPago', 'Branding', 'Menú QR', 'Suscripción'];
+const SECTIONS = ['Dashboard', 'Categorías', 'Productos', 'Promociones', 'Locales', 'Fidelización', 'Envío', 'Videos', 'Noticias', 'Pedidos', 'MercadoPago', 'Branding', 'Menú QR', 'Suscripción'];
 
 // ── Componente reutilizable: input de imagen (URL o archivo local) ──────────
 function ImageInput({ value, onChange, label = 'Imagen', token, folder = 'general' }) {
@@ -158,6 +158,7 @@ export default function AdminPanel({ onClose }) {
         Promociones: ['/promos', '/products'],
         Locales: '/stores',
         Fidelización: '/loyalty',
+        Envío: '/delivery-fee',
         Pedidos: '/orders',
         MercadoPago: '/mercadopago',
         Branding: '/branding',
@@ -219,6 +220,7 @@ export default function AdminPanel({ onClose }) {
     Productos:   'M4 6h16M4 10h16M4 14h16M4 18h16',
     Promociones: 'M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5a2 2 0 10-2 2h2zm0 0v4l2 2m-2-2l-2 2',
     Fidelización: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 11c-1.11 0-2.08-.402-2.599-1M12 18v1m-7-4a4 4 0 110-8 4 4 0 010 8zM17 11a4 4 0 110-8 4 4 0 010 8z',
+    Envío:       'M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1m-2-1a1 1 0 011-1m5 1a1 1 0 102 0 1 1 0 00-2 0zM7 17a1 1 0 102 0 1 1 0 00-2 0z',
     Videos:      'M15 10l4.553-2.277A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z',
     Noticias:    'M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z',
     Locales:     'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-2 10v-5a1 1 0 00-1-1h-2a1 1 0 00-1 1v5m4 0H9',
@@ -322,6 +324,7 @@ export default function AdminPanel({ onClose }) {
               {section === 'Promociones' && <PromosSection items={data.Promociones || []} products={data._allProducts || []} token={token} reload={() => load('Promociones')} />}
               {section === 'Locales'     && <StoresSection items={data.Locales || []} token={token} reload={() => load('Locales')} showToast={showToast} />}
               {section === 'Fidelización' && <LoyaltySection items={data.Fidelización || {}} token={token} reload={() => load('Fidelización')} showToast={showToast} />}
+              {section === 'Envío'       && <DeliverySection items={data.Envío || {}} token={token} reload={() => load('Envío')} showToast={showToast} />}
               {section === 'Videos'      && <VideosSection token={token} />}
               {section === 'Noticias'    && <NewsSection token={token} />}
               {section === 'Pedidos'     && <OrdersSection items={data.Pedidos || []} token={token} reload={() => load('Pedidos')} mpData={data.MercadoPago} />}
@@ -1426,6 +1429,101 @@ function LoyaltySection({ items, token, reload, showToast }) {
 
         <button 
           type="submit" 
+          disabled={saving}
+          className="w-full bg-red-600 hover:bg-red-700 py-3 rounded-xl font-bold text-white shadow-lg shadow-red-900/20 disabled:opacity-50 transition-all active:scale-95"
+        >
+          {saving ? 'Guardando...' : 'Guardar Configuración'}
+        </button>
+
+        {msg && (
+          <p className={`text-center text-sm font-bold p-3 rounded-xl ${msg.startsWith('Error') ? 'bg-red-900/20 text-red-300' : 'bg-green-900/20 text-green-300'}`}>
+            {msg}
+          </p>
+        )}
+      </form>
+    </div>
+  );
+}
+
+// ── Envío (Delivery Fee) ─────────────────────────────────────────────────────
+function DeliverySection({ items, token, reload, showToast }) {
+  const [config, setConfig] = useState({
+    delivery_fee: items.delivery_fee ?? 0,
+    free_delivery_min: items.free_delivery_min ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (items) {
+      setConfig({
+        delivery_fee: items.delivery_fee ?? 0,
+        free_delivery_min: items.free_delivery_min ?? '',
+      });
+    }
+  }, [items]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setMsg('');
+    try {
+      await adminFetch('/delivery-fee', token, {
+        method: 'PATCH',
+        body: JSON.stringify(config),
+      });
+      setMsg('Configuración guardada correctamente.');
+      showToast?.('Costo de envío actualizado', 'success');
+      if (reload) reload();
+    } catch (err) {
+      setMsg('Error: ' + err.message);
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="max-w-2xl">
+      <h2 className="text-2xl font-bold mb-2">Costo de Envío</h2>
+      <p className="text-gray-500 text-sm mb-6">
+        Definí cuánto cobrás por delivery. Antes de esto, el envío nunca se cobraba.
+      </p>
+
+      <form onSubmit={save} className="space-y-6">
+        <div className="bg-white/5 rounded-xl p-5 border border-white/10 space-y-5">
+          <div>
+            <label className="text-[10px] text-gray-500 uppercase font-black mb-2 block">Tarifa de envío</label>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white font-black">$</span>
+              <input
+                type="number"
+                min="0"
+                value={config.delivery_fee}
+                onChange={e => setConfig(p => ({ ...p, delivery_fee: parseFloat(e.target.value) || 0 }))}
+                className="bg-black/30 border border-white/10 rounded-xl w-full pl-8 py-3 text-lg font-black text-white focus:outline-none focus:border-red-500"
+              />
+            </div>
+            <p className="text-[10px] text-gray-500 mt-1">Se suma automáticamente a los pedidos con entrega a domicilio. $0 = envío gratis para todos.</p>
+          </div>
+
+          <div>
+            <label className="text-[10px] text-gray-500 uppercase font-black mb-2 block">Envío gratis a partir de (opcional)</label>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white font-black">$</span>
+              <input
+                type="number"
+                min="0"
+                placeholder="Sin mínimo"
+                value={config.free_delivery_min}
+                onChange={e => setConfig(p => ({ ...p, free_delivery_min: e.target.value }))}
+                className="bg-black/30 border border-white/10 rounded-xl w-full pl-8 py-3 text-lg font-black text-white focus:outline-none focus:border-red-500 placeholder:text-gray-600 placeholder:font-normal placeholder:text-sm"
+              />
+            </div>
+            <p className="text-[10px] text-gray-500 mt-1">Si el subtotal del pedido supera este monto, no se cobra envío. Dejalo vacío para no aplicar ningún mínimo.</p>
+          </div>
+        </div>
+
+        <button
+          type="submit"
           disabled={saving}
           className="w-full bg-red-600 hover:bg-red-700 py-3 rounded-xl font-bold text-white shadow-lg shadow-red-900/20 disabled:opacity-50 transition-all active:scale-95"
         >

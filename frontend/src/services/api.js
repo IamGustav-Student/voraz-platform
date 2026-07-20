@@ -85,9 +85,10 @@ export const createOrder = async (payload, token) => {
   }
 };
 
-export const getOrderById = async (id) => {
+export const getOrderById = async (id, phone = null) => {
   try {
-    const response = await fetch(`${API_URL}/orders/${id}`, { headers: baseHeaders });
+    const qs = phone ? `?phone=${encodeURIComponent(phone)}` : '';
+    const response = await fetch(`${API_URL}/orders/${id}${qs}`, { headers: baseHeaders });
     if (!response.ok) throw new Error('Error server');
     const data = await response.json();
     return data.data || null;
