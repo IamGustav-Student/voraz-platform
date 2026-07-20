@@ -17,7 +17,15 @@ const STEPS_PICKUP     = ['pending', 'confirmed', 'preparing', 'ready', 'deliver
 
 const fmt = (n) => parseInt(n).toLocaleString('es-AR');
 
-const OrderTracking = ({ orderId, phone = null, earnedPoints = 0, onBack }) => {
+const PAYMENT_RETURN_BANNER = {
+    success: { icon: '✅', text: 'Pago aprobado. ¡Gracias por tu compra!', className: 'bg-green-900/30 border-green-500/40 text-green-300' },
+    approved: { icon: '✅', text: 'Pago aprobado. ¡Gracias por tu compra!', className: 'bg-green-900/30 border-green-500/40 text-green-300' },
+    pending: { icon: '⏳', text: 'Tu pago está pendiente de confirmación. Te avisamos apenas se acredite.', className: 'bg-yellow-900/30 border-yellow-500/40 text-yellow-300' },
+    failure: { icon: '❌', text: 'El pago no se pudo procesar. El pedido no se confirmó — podés intentar de nuevo desde el carrito.', className: 'bg-red-900/30 border-red-500/40 text-red-300' },
+    rejected: { icon: '❌', text: 'El pago no se pudo procesar. El pedido no se confirmó — podés intentar de nuevo desde el carrito.', className: 'bg-red-900/30 border-red-500/40 text-red-300' },
+};
+
+const OrderTracking = ({ orderId, phone = null, earnedPoints = 0, paymentReturnStatus = null, onBack }) => {
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -88,6 +96,14 @@ const OrderTracking = ({ orderId, phone = null, earnedPoints = 0, onBack }) => {
                     <p className="text-gray-500 text-xs">Se actualiza automáticamente</p>
                 </div>
             </div>
+
+            {/* Resultado del pago al volver de MercadoPago */}
+            {paymentReturnStatus && PAYMENT_RETURN_BANNER[paymentReturnStatus] && (
+                <div className={`mb-6 flex items-center gap-3 rounded-2xl px-4 py-3 border ${PAYMENT_RETURN_BANNER[paymentReturnStatus].className}`}>
+                    <span className="text-2xl flex-shrink-0">{PAYMENT_RETURN_BANNER[paymentReturnStatus].icon}</span>
+                    <p className="text-sm font-bold">{PAYMENT_RETURN_BANNER[paymentReturnStatus].text}</p>
+                </div>
+            )}
 
             {/* Estado grande */}
             {!isCancelled ? (

@@ -125,6 +125,14 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
                 if (payRes?.demo) {
                     onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
                 } else if (payRes?.init_point) {
+                    // Antes de salir del sitio hacia MercadoPago, guardamos el
+                    // pedido igual que en el camino de efectivo — así, cuando
+                    // MP redirige de vuelta (con una recarga completa de
+                    // página, no navegación de la SPA), App.jsx lo recupera
+                    // de localStorage al montar y muestra el tracking
+                    // automáticamente. Antes de este fix, el cliente volvía
+                    // de pagar y aterrizaba en el menú como si nada.
+                    onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
                     window.location.href = payRes.init_point;
                 } else {
                     onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
