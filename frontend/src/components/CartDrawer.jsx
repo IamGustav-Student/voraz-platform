@@ -16,7 +16,7 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
     const [paymentMethod, setPaymentMethod] = useState('mercadopago');
     const [cashOnDeliveryEnabled, setCashOnDeliveryEnabled] = useState(true);
     const [mpConfigured, setMpConfigured] = useState(null); // null = cargando, true/false = resultado
-    const [form, setForm] = useState({ name: '', phone: '', address: '', store_id: '', notes: '' });
+    const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', store_id: '', notes: '' });
     const [loyaltyConfig, setLoyaltyConfig] = useState({ enabled: false, value: 0 });
     const [deliveryConfig, setDeliveryConfig] = useState({ fee: 0, freeMin: null });
     const [ordersPaused, setOrdersPaused] = useState(false);
@@ -25,7 +25,7 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
 
     useEffect(() => {
         if (user) {
-            setForm(f => ({ ...f, name: f.name || user.name, phone: f.phone || (user.phone || '') }));
+            setForm(f => ({ ...f, name: f.name || user.name, phone: f.phone || (user.phone || ''), email: f.email || (user.email || '') }));
         }
     }, [user, isOpen]);
 
@@ -85,6 +85,7 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
             const orderPayload = {
                 customer_name: form.name,
                 customer_phone: form.phone,
+                customer_email: form.email?.trim() || null,
                 order_type: orderType,
                 delivery_address: orderType === 'delivery' ? form.address : null,
                 store_id: orderType === 'pickup' ? parseInt(form.store_id) : null,
@@ -348,6 +349,8 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
                                         <input type="text" placeholder="Tu nombre" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                                             className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-primary" />
                                         <input type="tel" placeholder="Teléfono / WhatsApp" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                                            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-primary" />
+                                        <input type="email" placeholder="Email (opcional, para avisarte del pedido)" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
                                             className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-primary" />
                                     </div>
 
