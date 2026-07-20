@@ -707,6 +707,42 @@ export const updateLoyaltyConfig = async (req, res) => {
   } catch (e) { res.status(500).json({ status: 'error', message: e.message }); }
 };
 
+// ── ENVÍO (DELIVERY FEE) ─────────────────────────────────────────────────────
+export const getDeliveryConfig = async (req, res) => {
+  try {
+    const storeId = await getStoreId(req);
+    const result = await query(
+      `SELECT delivery_fee, free_delivery_min FROM tenant_settings WHERE store_id = $1`,
+      [storeId]
+    );
+    const config = result.rows[0] || { delivery_fee: 0, free_delivery_min: null };
+    res.json({ status: 'success', data: config });
+  } catch (e) { res.status(500).json({ status: 'error', message: e.message }); }
+};
+
+export const updateDeliveryConfig = async (req, res) => {
+  try {
+    const storeId = await getStoreId(req);
+    const tenantId = getTenantId(req);
+    const { delivery_fee, free_delivery_min } = req.body;
+
+    await query(
+      `INSERT INTO tenant_settings (store_id, tenant_id, tenant_id_fk, delivery_fee, free_delivery_min, updated_at)
+       VALUES ($1, $2, $2, $3, $4, NOW())
+       ON CONFLICT (store_id) DO UPDATE SET
+         delivery_fee      = $3,
+         free_delivery_min = $4,
+         updated_at         = NOW()`,
+      [
+        storeId, String(tenantId),
+        parseFloat(delivery_fee) || 0,
+        (free_delivery_min === '' || free_delivery_min == null) ? null : parseFloat(free_delivery_min),
+      ]
+    );
+    res.json({ status: 'success', message: 'Costo de envío actualizado.' });
+  } catch (e) { res.status(500).json({ status: 'error', message: e.message }); }
+};
+
 // ── PAUSA DE PEDIDOS ───────────────────────────────────────────────────────────
 /**
  * PATCH /api/admin/orders-pause

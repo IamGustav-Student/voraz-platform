@@ -17,14 +17,14 @@ const STEPS_PICKUP     = ['pending', 'confirmed', 'preparing', 'ready', 'deliver
 
 const fmt = (n) => parseInt(n).toLocaleString('es-AR');
 
-const OrderTracking = ({ orderId, earnedPoints = 0, onBack }) => {
+const OrderTracking = ({ orderId, phone = null, earnedPoints = 0, onBack }) => {
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
     const fetchOrder = async () => {
         try {
-            const data = await getOrderById(orderId);
+            const data = await getOrderById(orderId, phone);
             if (data) setOrder(data);
             else setError('No se encontró el pedido.');
         } catch {
@@ -43,9 +43,12 @@ const OrderTracking = ({ orderId, earnedPoints = 0, onBack }) => {
     const isDelivered = order?.status === 'delivered';
     const isCancelled = order?.status === 'cancelled';
 
+    // Una vez que el pedido llega a un estado final, dejamos de ofrecerlo
+    // como "pedido activo" recuperable — así un pedido viejo entregado no
+    // vuelve a aparecer si el cliente reabre el sitio días después.
     useEffect(() => {
-        if (isDelivered) return;
-        if (!isCancelled) return;
+        if (!isDelivered && !isCancelled) return;
+        localStorage.removeItem('gastrored_active_order');
     }, [isDelivered, isCancelled]);
 
     const currentStatus = order ? (STATUS_FLOW[order.status] || STATUS_FLOW.pending) : null;
@@ -191,6 +194,12 @@ const OrderTracking = ({ orderId, earnedPoints = 0, onBack }) => {
                             <span className="text-white font-bold">${fmt(item.subtotal)}</span>
                         </div>
                     ))}
+                    {order.delivery_cost > 0 && (
+                        <div className="flex justify-between text-sm">
+                            <span className="text-gray-300">Envío</span>
+                            <span className="text-white font-bold">${fmt(order.delivery_cost)}</span>
+                        </div>
+                    )}
                     {order.points_discount > 0 && (
                         <div className="flex justify-between text-sm text-brand-secondary">
                             <span className="font-bold">Descuento puntos ({order.points_redeemed} pts)</span>

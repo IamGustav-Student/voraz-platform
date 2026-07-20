@@ -7,6 +7,7 @@ import {
   getCategories, createCategory, updateCategory, deleteCategory,
   getAdminStores, createStore, updateStore, deleteStore,
   getLoyaltyConfig, updateLoyaltyConfig,
+  getDeliveryConfig, updateDeliveryConfig,
   createVideo, deleteVideo,
   createNews, updateNews, deleteNews,
   uploadImage,
@@ -44,6 +45,9 @@ router.delete('/stores/:id', deleteStore);
 
 router.get('/loyalty', getLoyaltyConfig);
 router.patch('/loyalty', updateLoyaltyConfig);
+
+router.get('/delivery-fee', getDeliveryConfig);
+router.patch('/delivery-fee', updateDeliveryConfig);
 
 router.post('/videos', createVideo);
 router.delete('/videos/:id', deleteVideo);

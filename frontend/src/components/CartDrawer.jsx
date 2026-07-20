@@ -18,6 +18,7 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
     const [mpConfigured, setMpConfigured] = useState(null); // null = cargando, true/false = resultado
     const [form, setForm] = useState({ name: '', phone: '', address: '', store_id: '', notes: '' });
     const [loyaltyConfig, setLoyaltyConfig] = useState({ enabled: false, value: 0 });
+    const [deliveryConfig, setDeliveryConfig] = useState({ fee: 0, freeMin: null });
     const [ordersPaused, setOrdersPaused] = useState(false);
     const [pointsToRedeem, setPointsToRedeem] = useState(0);
     const [error, setError] = useState('');
@@ -36,6 +37,10 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
                 enabled: !!s.loyalty_enabled,
                 value: s.points_redeem_value || 0
             });
+            setDeliveryConfig({
+                fee: s.delivery_fee || 0,
+                freeMin: s.free_delivery_min ?? null
+            });
         });
         getMPConfig().then(mp => {
             setMpConfigured(mp.configured);
@@ -47,7 +52,10 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
     const POINTS_BLOCK = 500;
     const maxRedeemableBlocks = user ? Math.floor(user.points / POINTS_BLOCK) : 0;
     const pointsDiscount = (Math.floor(pointsToRedeem / POINTS_BLOCK)) * loyaltyConfig.value;
-    const finalTotal = Math.max(0, total - pointsDiscount);
+    const deliveryCost = (orderType === 'delivery' && !(deliveryConfig.freeMin != null && total >= deliveryConfig.freeMin))
+        ? deliveryConfig.fee
+        : 0;
+    const finalTotal = Math.max(0, total - pointsDiscount + deliveryCost);
     
     // Calcular puntos ganados totales basado en los productos en el carrito
     const estimatedPoints = items.reduce((sum, item) => sum + (item.points_earned || 0) * item.quantity, 0);
@@ -105,7 +113,7 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
             handleClose();
 
             if (paymentMethod === 'cash') {
-                onOrderCreated(orderRes.order_id, orderRes.points_earned);
+                onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
             } else {
                 const payRes = await createPaymentPreference({
                     order_id: orderRes.order_id,
@@ -114,11 +122,11 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
                 }, token);
 
                 if (payRes?.demo) {
-                    onOrderCreated(orderRes.order_id, orderRes.points_earned);
+                    onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
                 } else if (payRes?.init_point) {
                     window.location.href = payRes.init_point;
                 } else {
-                    onOrderCreated(orderRes.order_id, orderRes.points_earned);
+                    onOrderCreated(orderRes.order_id, orderRes.points_earned, form.phone);
                 }
             }
         } catch (err) {
@@ -235,6 +243,14 @@ const CartDrawer = ({ isOpen, onClose, stores, onOrderCreated, onOpenAuth }) => 
                                                 <div className="flex justify-between text-sm text-gray-400">
                                                     <span>Subtotal</span><span className="text-white">${fmt(total)}</span>
                                                 </div>
+                                                {orderType === 'delivery' && (
+                                                    <div className="flex justify-between text-sm text-gray-400">
+                                                        <span>Envío</span>
+                                                        <span className={deliveryCost === 0 ? 'text-green-400 font-bold' : 'text-white'}>
+                                                            {deliveryCost === 0 ? 'Gratis' : `$${fmt(deliveryCost)}`}
+                                                        </span>
+                                                    </div>
+                                                )}
                                                 {pointsDiscount > 0 && (
                                                     <div className="flex justify-between text-sm text-green-400">
                                                         <span>Descuento por puntos</span><span>-${fmt(pointsDiscount)}</span>

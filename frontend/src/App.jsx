@@ -46,14 +46,32 @@ function App() {
   const [stores, setStores] = useState([]);
   const [news, setNews] = useState([]);
 
-  const [currentView, setCurrentView] = useState('menu');
+  // ── Pedido activo: recuperable por ?pedido= en la URL o, si no está, por el
+  // último pedido guardado en localStorage — así el link de seguimiento
+  // sobrevive a un refresh, se puede compartir, y no se pierde si se cierra
+  // la pestaña (antes vivía solo en memoria de React).
+  const getInitialOrder = () => {
+    if (typeof window === 'undefined') return { id: null, phone: null, view: 'menu' };
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('pedido');
+    if (fromUrl) return { id: fromUrl, phone: params.get('tel'), view: 'tracking' };
+    try {
+      const saved = JSON.parse(localStorage.getItem('gastrored_active_order') || 'null');
+      if (saved?.id) return { id: saved.id, phone: saved.phone, view: 'tracking' };
+    } catch { /* localStorage corrupto o inaccesible, ignorar */ }
+    return { id: null, phone: null, view: 'menu' };
+  };
+  const initialOrder = getInitialOrder();
+
+  const [currentView, setCurrentView] = useState(initialOrder.view);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeCategory, setActiveCategory] = useState('Todas');
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [activeOrderId, setActiveOrderId] = useState(null);
+  const [activeOrderId, setActiveOrderId] = useState(initialOrder.id);
+  const [activeOrderPhone, setActiveOrderPhone] = useState(initialOrder.phone);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [earnedPoints, setEarnedPoints] = useState(0);
@@ -136,10 +154,25 @@ function App() {
     setIsCartOpen(true);
   };
 
-  const handleOrderCreated = (orderId, points = 0) => {
+  const handleOrderCreated = (orderId, points = 0, phone = null) => {
     setActiveOrderId(orderId);
+    setActiveOrderPhone(phone);
     setEarnedPoints(points);
     setCurrentView('tracking');
+    localStorage.setItem('gastrored_active_order', JSON.stringify({ id: orderId, phone, ts: Date.now() }));
+    const url = new URL(window.location.href);
+    url.searchParams.set('pedido', orderId);
+    if (phone) url.searchParams.set('tel', phone);
+    window.history.replaceState({}, '', url);
+  };
+
+  const handleLeaveTracking = () => {
+    localStorage.removeItem('gastrored_active_order');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('pedido');
+    url.searchParams.delete('tel');
+    window.history.replaceState({}, '', url);
+    setCurrentView('menu');
   };
 
   const getBadgeColor = (badge) => {
@@ -743,11 +776,12 @@ function App() {
               {currentView === 'delivery' && renderDeliveryView()}
               {currentView === 'brandworld' && renderBrandWorldView()}
               {currentView === 'tracking' && activeOrderId && (
-                <OrderTracking 
-                  key="tracking" 
-                  orderId={activeOrderId} 
+                <OrderTracking
+                  key="tracking"
+                  orderId={activeOrderId}
+                  phone={activeOrderPhone}
                   earnedPoints={earnedPoints}
-                  onBack={() => setCurrentView('menu')} 
+                  onBack={handleLeaveTracking}
                 />
               )}
               {currentView === 'club' && (

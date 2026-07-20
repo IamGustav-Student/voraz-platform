@@ -33,20 +33,22 @@ export const createOrder = async (req, res) => {
         await client.query('BEGIN');
 
         const loyaltyRes = await client.query(
-            `SELECT loyalty_enabled, points_redeem_value, orders_paused
+            `SELECT loyalty_enabled, points_redeem_value, orders_paused, delivery_fee, free_delivery_min
              FROM tenant_settings
              WHERE tenant_id_fk::text = $1::text OR tenant_id::text = $1::text
              LIMIT 1`,
             [String(tenantId)]
         );
-        const settings = loyaltyRes.rows[0] || { loyalty_enabled: false, points_redeem_value: 0, orders_paused: false };
-        
+        const settings = loyaltyRes.rows[0] || { loyalty_enabled: false, points_redeem_value: 0, orders_paused: false, delivery_fee: 0, free_delivery_min: null };
+
         // REFUERZO DE SEGURIDAD: Validar si el comercio está pausado
         if (settings.orders_paused) {
             throw new Error('Lo sentimos, el comercio no está aceptando nuevos pedidos en este momento.');
         }
 
         const pointsRedeemValue = parseFloat(settings.points_redeem_value) || 0;
+        const deliveryFee = parseFloat(settings.delivery_fee) || 0;
+        const freeDeliveryMin = settings.free_delivery_min != null ? parseFloat(settings.free_delivery_min) : null;
 
         // 2. Bloqueo y obtención de productos frescos (Anti-concurrencia de stock y precios)
         const productIds = [...new Set(items.map((i) => i.product_id))];
@@ -106,18 +108,25 @@ export const createOrder = async (req, res) => {
             }
         }
 
-        const finalTotal = Math.max(0, calculatedSubtotal - pointsDiscount);
+        // Costo de envío: tarifa plana del comercio, salvo que el subtotal
+        // alcance el mínimo configurado para envío gratis. Antes order_type
+        // 'delivery' nunca sumaba nada — el envío no se cobraba jamás.
+        const deliveryCost = (order_type === 'delivery' && !(freeDeliveryMin != null && calculatedSubtotal >= freeDeliveryMin))
+            ? deliveryFee
+            : 0;
+
+        const finalTotal = Math.max(0, calculatedSubtotal - pointsDiscount + deliveryCost);
 
         // 5. Insertar Orden
         const orderResult = await client.query(
-            `INSERT INTO orders 
-             (customer_name, customer_phone, order_type, delivery_address, store_id, total, notes, 
-              user_id, points_earned, points_redeemed, points_discount, payment_method, status) 
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending') RETURNING id`,
+            `INSERT INTO orders
+             (customer_name, customer_phone, order_type, delivery_address, store_id, total, notes,
+              user_id, points_earned, points_redeemed, points_discount, payment_method, status, delivery_cost)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13) RETURNING id`,
             [
                 customer_name, customer_phone, order_type, delivery_address || null, store_id,
-                finalTotal, notes || null, user_id || null, totalPointsEarned, 
-                actualPointsRedeemed, pointsDiscount, resolvedPaymentMethod
+                finalTotal, notes || null, user_id || null, totalPointsEarned,
+                actualPointsRedeemed, pointsDiscount, resolvedPaymentMethod, deliveryCost
             ]
         );
         const orderId = orderResult.rows[0].id;
@@ -160,8 +169,13 @@ export const createOrder = async (req, res) => {
     }
 };
 
+// Solo dígitos, y solo los últimos 8 — tolera que el cliente tipee el
+// teléfono con o sin código de país/guiones distinto a como quedó guardado.
+const lastDigits = (phone) => String(phone || '').replace(/\D/g, '').slice(-8);
+
 export const getOrderById = async (req, res) => {
     const { id } = req.params;
+    const { phone } = req.query;
     const storeId = await getStoreId(req);
     try {
         const orderResult = await query(
@@ -173,8 +187,16 @@ export const getOrderById = async (req, res) => {
         if (!orderResult.rows.length) {
             return res.status(404).json({ status: 'error', message: 'Pedido no encontrado.' });
         }
+        const order = orderResult.rows[0];
+
+        // Endpoint público sin login — sin este chequeo, cualquiera que
+        // adivine un ID secuencial ve nombre/teléfono/dirección del cliente.
+        if (!phone || lastDigits(phone) !== lastDigits(order.customer_phone)) {
+            return res.status(403).json({ status: 'error', message: 'Verificación requerida: indicá el teléfono del pedido.' });
+        }
+
         const itemsResult = await query('SELECT * FROM order_items WHERE order_id = $1 ORDER BY id', [id]);
-        res.json({ status: 'success', data: { ...orderResult.rows[0], items: itemsResult.rows } });
+        res.json({ status: 'success', data: { ...order, items: itemsResult.rows } });
     } catch (error) {
         res.status(500).json({ status: 'error', message: error.message });
     }
