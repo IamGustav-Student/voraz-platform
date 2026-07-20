@@ -1,6 +1,16 @@
 # Auditoría GastroRed — 2026-07-20
 
-Alcance: (1) integración de GastroRed al Ecosystem Overview (`programadorgs.com.ar/ops`), (2) comparación competitiva contra plataformas gastronómicas comparables, (3) implementación de las dos mejoras de mayor impacto detectadas, (4) verificación de punta a punta con una suscripción de prueba real (`audittestgrill`), incluyendo hallazgos encontrados durante esa prueba que no formaban parte del análisis original.
+Alcance: (1) integración de GastroRed al Ecosystem Overview (`programadorgs.com.ar/ops`), (2) comparación competitiva contra plataformas gastronómicas comparables, (3) implementación de las dos mejoras de mayor impacto detectadas, (4) verificación de punta a punta con una suscripción de prueba real (`audittestgrill`), incluyendo hallazgos encontrados durante esa prueba que no formaban parte del análisis original, (5) notificaciones de pedido por email (Fase 1 de la comunicación completa — WhatsApp queda como Fase 2, pendiente de número propio de GastroRed).
+
+## 0. Notificaciones por email (Fase 1) + bug preexistente encontrado
+
+Implementé `sendOrderConfirmationEmail` y `sendOrderStatusEmail` en `mailer.js` (Resend), con una plantilla compartida que usa la marca de cada COMERCIO (nombre, color, logo) en vez de la marca fija de Gastro Red que tenían los 4 emails que ya existían. Se agregó `orders.customer_email` (opcional, no bloquea el checkout) y se conectó el envío a `createOrder` (confirmación) y a `PATCH /api/admin/orders/:id/status` (solo en las transiciones que le importan al cliente: listo/en camino/entregado/cancelado, no en cada estado interno).
+
+**Bug preexistente encontrado al probarlo en producción**: el primer envío de prueba falló con `"The gmail.com domain is not verified"` de Resend. Antes de asumir que era un bug de mi código nuevo, probé el flujo de recuperación de contraseña — que existe desde mucho antes — y falló exactamente igual. Esto confirma que **todo el sistema de emails de GastroRed estaba roto en producción desde antes de hoy**: bienvenida de trial, confirmación de suscripción, recuperación de contraseña, alertas al admin — ninguno llegaba nunca, porque `SMTP_FROM` estaba configurado con una dirección de dominio `gmail.com`, que Resend rechaza por no ser un dominio verificable (nadie puede verificar ser dueño de gmail.com).
+
+**Corregido**: limpié `SMTP_FROM` en Railway para que el código caiga en su fallback ya existente (`onboarding@resend.dev`, el dominio sandbox de Resend, siempre verificado). Verificado en producción con 2 pedidos reales: el email de confirmación y el de cambio de estado llegaron correctamente, con la marca del tenant de prueba y el detalle del pedido bien renderizado.
+
+**Pendiente, no bloqueante**: los emails ahora salen desde `onboarding@resend.dev` en vez de una dirección con el dominio propio de GastroRed (ej. `pedidos@gastrored.com.ar`). Para eso hace falta verificar `gastrored.com.ar` en el dashboard de Resend y volver a setear `SMTP_FROM` con esa dirección — un paso de configuración externa, no de código.
 
 ## 1. Integración al Ecosystem Overview
 
