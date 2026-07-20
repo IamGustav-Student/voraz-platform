@@ -1,6 +1,20 @@
 # Auditoría GastroRed — 2026-07-20
 
-Alcance: (1) integración de GastroRed al Ecosystem Overview (`programadorgs.com.ar/ops`), (2) comparación competitiva contra plataformas gastronómicas comparables, (3) implementación de las dos mejoras de mayor impacto detectadas, (4) verificación de punta a punta con una suscripción de prueba real (`audittestgrill`), incluyendo hallazgos encontrados durante esa prueba que no formaban parte del análisis original, (5) notificaciones de pedido por email (Fase 1 de la comunicación completa — WhatsApp queda como Fase 2, pendiente de número propio de GastroRed).
+Alcance: (1) integración de GastroRed al Ecosystem Overview (`programadorgs.com.ar/ops`), (2) comparación competitiva contra plataformas gastronómicas comparables, (3) implementación de las dos mejoras de mayor impacto detectadas, (4) verificación de punta a punta con una suscripción de prueba real (`audittestgrill`), incluyendo hallazgos encontrados durante esa prueba que no formaban parte del análisis original, (5) notificaciones de pedido por email y WhatsApp oficial (comunicación completa del ciclo de vida del pedido).
+
+## -1. WhatsApp oficial (Fase 2) + hallazgo de arquitectura Meta
+
+GastroRed tiene ahora su propio número de WhatsApp Business (`+54 9 2473 47-5464`, nombre verificado "Gastro Red"), separado del de Vitta Red — cada número tiene su propio nombre de negocio y foto de perfil ante el cliente final, aunque viva bajo el mismo WABA/App de Meta ("Programador GS") ya aprobada, para no repetir el proceso de review.
+
+**Hallazgo de arquitectura no anticipado**: los webhooks de Meta se configuran a nivel de **App**, no de número ni de WABA. Como GastroRed comparte la App con Vitta Red, todos sus eventos de WhatsApp llegaban al webhook de Vitta Red (`vitta-red-production.up.railway.app`), no al de GastroRed. Se resolvió agregando un relay en el webhook de Vitta Red: detecta `metadata.phone_number_id` en cada evento entrante y, si corresponde al número de GastroRed, reenvía el payload sin procesarlo al webhook propio de GastroRed (`GASTRORED_WEBHOOK_URL`/`GASTRORED_PHONE_ID`, env vars en Railway de Vitta Red). Verificado en producción simulando un evento real: llegó al webhook de Vitta Red y se relayó correctamente, quedando registrado en la tabla `whatsapp_events` de GastroRed.
+
+**Implementado**:
+- `metaWhatsapp.service.js`: confirmación de pedido, actualización de estado (listo/en camino/cancelado) y cierre por entrega — 3 plantillas nuevas (`v2_gastrored_confirmacion_pedido`, `v2_gastrored_pedido_actualizacion`, `v2_gastrored_pedido_entregado`), enviadas a revisión de Meta.
+- Webhook propio de GastroRed (`whatsapp_events`) para trazabilidad y costos, mismo patrón que ya usa Vitta Red en `/ops/vittared`.
+- Corre en paralelo al email en `createOrder` y `updateOrderStatus` — como el teléfono es obligatorio en el checkout (a diferencia del email, opcional), este canal potencialmente llega al 100% de los pedidos una vez aprobadas las plantillas.
+- Credenciales guardadas en `gastrored_config` vía el endpoint de superadmin existente (`meta_enabled`, `meta_access_token`, `meta_phone_id`, `meta_waba_id`).
+
+**Verificado en producción**: pedido real (#58) disparó el intento de envío — Meta lo rechazó con el error esperado (`132001 — Template name does not exist`) porque las 3 plantillas siguen `PENDING`. Confirma que el circuito funciona correctamente extremo a extremo; en cuanto Meta apruebe las plantillas, los envíos empiezan a salir solos, sin ningún cambio de código ni redeploy.
 
 ## 0. Notificaciones por email (Fase 1) + bug preexistente encontrado
 
