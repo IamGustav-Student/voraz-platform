@@ -1,5 +1,5 @@
 import { query } from '../config/db.js';
-import { sendFreeformReply } from '../services/metaWhatsapp.service.js';
+import { sendFreeformReply, sendTemplateMessage } from '../services/metaWhatsapp.service.js';
 
 /**
  * Middleware compartido para todo /internal/* — mismo patrón de secret
@@ -150,6 +150,28 @@ export const replyToWhatsappConversation = async (req, res) => {
 };
 
 /**
+ * Envío de un template aprobado de Meta (mensaje iniciado por el negocio,
+ * ej: campañas de marketing) — a diferencia de /reply, que solo funciona
+ * dentro de la ventana de 24hs de servicio al cliente.
+ */
+export const sendWhatsappTemplate = async (req, res) => {
+  try {
+    const { phone, templateName, params, tenantId } = req.body ?? {};
+    if (!phone || !templateName) {
+      return res.status(400).json({ error: 'Faltan phone o templateName' });
+    }
+    const wamid = await sendTemplateMessage(phone, templateName, params ?? [], tenantId ?? null);
+    if (!wamid) {
+      return res.status(502).json({ error: 'No se pudo enviar (plantilla no aprobada, o error de Meta — ver logs)' });
+    }
+    res.json({ status: 'sent', wamid });
+  } catch (e) {
+    console.error('[Internal WhatsApp Send Template Error]', e);
+    res.status(500).json({ error: 'Error interno' });
+  }
+};
+
+/**
  * Suscriptores (tenants pagos) para el sistema de campañas de ops-dashboard
  * — destinatarios son los dueños de negocio, no los clientes finales.
  */
@@ -170,10 +192,43 @@ export const getSubscribers = async (req, res) => {
         plan: t.plan_type,
         subscriptionStatus: t.status,
         subscriptionExpiresAt: t.subscription_expires_at,
+        customerSince: t.created_at,
       })),
     });
   } catch (e) {
     console.error('[Internal Subscribers Error]', e);
+    res.status(500).json({ error: 'Error interno' });
+  }
+};
+
+/**
+ * Crea un cupón desde ops-dashboard (campañas de marketing). El código lo
+ * genera el llamador; acá solo se persiste + valida unicidad.
+ */
+export const createCoupon = async (req, res) => {
+  try {
+    const { code, discountPercent, tenantId, expiresAt, singleUse } = req.body ?? {};
+    if (!code || !discountPercent) {
+      return res.status(400).json({ error: 'Faltan code o discountPercent' });
+    }
+
+    const result = await query(
+      `INSERT INTO platform_coupons (code, discount_percent, max_uses, tenant_id, expires_at, is_active)
+       VALUES ($1, $2, $3, $4, $5, true) RETURNING *`,
+      [
+        String(code).toUpperCase().trim(),
+        Number(discountPercent),
+        singleUse === false ? null : 1,
+        tenantId ?? null,
+        expiresAt ? new Date(expiresAt) : null,
+      ]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (e) {
+    if (e.code === '23505') {
+      return res.status(409).json({ error: 'El código de cupón ya existe' });
+    }
+    console.error('[Internal Create Coupon Error]', e);
     res.status(500).json({ error: 'Error interno' });
   }
 };
