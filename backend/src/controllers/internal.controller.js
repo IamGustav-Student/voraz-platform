@@ -178,7 +178,7 @@ export const sendWhatsappTemplate = async (req, res) => {
 export const getSubscribers = async (req, res) => {
   try {
     const result = await query(`
-      SELECT id, name, admin_email, whatsapp, plan_type, status, subscription_expires_at
+      SELECT id, name, admin_email, whatsapp, plan_type, status, subscription_expires_at, created_at
       FROM tenants
       WHERE id != 'voraz'
       ORDER BY name
