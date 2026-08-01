@@ -194,6 +194,7 @@ export const createOrder = async (req, res) => {
                 orderId,
                 total: finalTotal,
                 deliveryLabel: order_type === 'delivery' ? '🛵 Delivery' : '🏪 Retiro en local',
+                tenantId,
             }).catch((err) => console.error('[Order Confirmation WhatsApp Error]', err));
         }).catch((err) => console.error('[Order Confirmation WhatsApp Branding Error]', err));
 

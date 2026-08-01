@@ -36,7 +36,9 @@ export const receiveWebhookEvent = async (req, res) => {
           await recordStatusEvent(s);
         }
         for (const m of value.messages ?? []) {
-          console.log(`[MetaWebhook] Mensaje entrante de ${m.from}: ${m.text?.body ?? `(${m.type})`}`);
+          const body = m.text?.body ?? `(${m.type})`;
+          console.log(`[MetaWebhook] Mensaje entrante de ${m.from}: ${body}`);
+          await recordIncomingMessage(m, value.contacts?.[0]?.profile?.name);
         }
       }
     }
@@ -44,6 +46,35 @@ export const receiveWebhookEvent = async (req, res) => {
     console.error('[MetaWebhook] Error procesando evento:', err.message);
   }
 };
+
+/**
+ * Persiste un mensaje entrante para el inbox centralizado de ops-dashboard.
+ * El tenant no viene en el payload de Meta (el número es único para todo
+ * GastroRed) — se infiere por el último pedido conocido de ese teléfono,
+ * best-effort: si no hay match, queda sin tenant y el inbox lo muestra igual
+ * pero sin poder filtrarlo por comercio.
+ */
+async function recordIncomingMessage(m, contactName) {
+  try {
+    const tenantRes = await query(
+      `SELECT s.tenant_id FROM orders o
+       JOIN stores s ON s.id = o.store_id
+       WHERE o.customer_phone = $1
+       ORDER BY o.created_at DESC LIMIT 1`,
+      [m.from]
+    );
+    const tenantId = tenantRes.rows[0]?.tenant_id ?? null;
+
+    await query(
+      `INSERT INTO whatsapp_messages
+        (tenant_id, direction, contact_phone, contact_name, body, message_type, wamid, status)
+       VALUES ($1,'IN',$2,$3,$4,$5,$6,'received')`,
+      [tenantId, m.from, contactName ?? null, m.text?.body ?? null, m.type ?? 'text', m.id ?? null]
+    );
+  } catch (err) {
+    console.error('[MetaWebhook] Error guardando mensaje entrante:', err.message);
+  }
+}
 
 async function recordStatusEvent(s) {
   const validStatuses = ['sent', 'delivered', 'read', 'failed'];

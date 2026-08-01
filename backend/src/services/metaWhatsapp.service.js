@@ -28,12 +28,30 @@ function formatPhoneNumber(phone) {
 }
 
 /**
+ * Registra un mensaje (entrante o saliente) en whatsapp_messages para el
+ * inbox centralizado de ops-dashboard. Nunca tira — un fallo acá no debe
+ * romper el envío/recepción real del mensaje.
+ */
+async function persistMessage({ tenantId, direction, contactPhone, contactName, body, messageType, wamid, status }) {
+  try {
+    await query(
+      `INSERT INTO whatsapp_messages
+        (tenant_id, direction, contact_phone, contact_name, body, message_type, wamid, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [tenantId ?? null, direction, contactPhone, contactName ?? null, body ?? null, messageType ?? 'text', wamid ?? null, status ?? 'sent']
+    );
+  } catch (err) {
+    console.error('[MetaWhatsApp] Error guardando mensaje:', err.message);
+  }
+}
+
+/**
  * Envía un mensaje de plantilla pre-aprobada. Devuelve el wamid o null si
  * falló (plantilla todavía PENDING, Meta no configurado, etc.) — los
  * llamadores no dependen de este canal para funcionar (el email ya cubre
  * al cliente), así que un fallo acá solo significa "no llegó el WhatsApp".
  */
-export async function sendTemplateMessage(to, templateName, bodyParams = []) {
+export async function sendTemplateMessage(to, templateName, bodyParams = [], tenantId = null) {
   const config = await getConfig();
   if (!config) {
     console.warn('[MetaWhatsApp] Servicio no configurado o deshabilitado.');
@@ -71,6 +89,17 @@ export async function sendTemplateMessage(to, templateName, bodyParams = []) {
     }
     const wamid = data?.messages?.[0]?.id ?? null;
     console.log(`[MetaWhatsApp] Enviado a ${to} con plantilla ${templateName} (wamid: ${wamid})`);
+
+    persistMessage({
+      tenantId,
+      direction: 'OUT',
+      contactPhone: formatPhoneNumber(to),
+      body: `[${templateName}] ${bodyParams.join(' | ')}`,
+      messageType: 'template',
+      wamid,
+      status: 'sent',
+    });
+
     return wamid;
   } catch (err) {
     console.error('[MetaWhatsApp Exception]', err.message);
@@ -83,10 +112,10 @@ export async function sendTemplateMessage(to, templateName, bodyParams = []) {
  * Plantilla: v2_gastrored_confirmacion_pedido
  * {{1}} Cliente, {{2}} Comercio, {{3}} N° pedido, {{4}} Total, {{5}} Modalidad
  */
-export async function sendOrderConfirmation(to, { customerName, brandName, orderId, total, deliveryLabel }) {
+export async function sendOrderConfirmation(to, { customerName, brandName, orderId, total, deliveryLabel, tenantId }) {
   return sendTemplateMessage(to, 'v2_gastrored_confirmacion_pedido', [
     customerName, brandName, String(orderId), String(total), deliveryLabel,
-  ]);
+  ], tenantId);
 }
 
 const STATUS_LABELS = {
@@ -101,12 +130,12 @@ const STATUS_LABELS = {
  * Plantilla: v2_gastrored_pedido_actualizacion
  * {{1}} Cliente, {{2}} N° pedido, {{3}} Comercio, {{4}} Estado
  */
-export async function sendOrderStatusUpdate(to, { customerName, orderId, brandName, status }) {
+export async function sendOrderStatusUpdate(to, { customerName, orderId, brandName, status, tenantId }) {
   const label = STATUS_LABELS[status];
   if (!label) return null;
   return sendTemplateMessage(to, 'v2_gastrored_pedido_actualizacion', [
     customerName, String(orderId), brandName, label,
-  ]);
+  ], tenantId);
 }
 
 /**
@@ -114,14 +143,14 @@ export async function sendOrderStatusUpdate(to, { customerName, orderId, brandNa
  * Plantilla: v2_gastrored_pedido_entregado
  * {{1}} Cliente, {{2}} N° pedido, {{3}} Comercio
  */
-export async function sendOrderDelivered(to, { customerName, orderId, brandName }) {
+export async function sendOrderDelivered(to, { customerName, orderId, brandName, tenantId }) {
   return sendTemplateMessage(to, 'v2_gastrored_pedido_entregado', [
     customerName, String(orderId), brandName,
-  ]);
+  ], tenantId);
 }
 
 /** Respuesta en texto libre (ventana de 24hs de servicio al cliente). */
-export async function sendFreeformReply(to, text) {
+export async function sendFreeformReply(to, text, tenantId = null) {
   const config = await getConfig();
   if (!config) return false;
   try {
@@ -138,7 +167,23 @@ export async function sendFreeformReply(to, text) {
         text: { body: text },
       }),
     });
-    return response.ok;
+    const data = await response.json();
+    if (!response.ok) {
+      console.error('[MetaWhatsApp Freeform Error]', JSON.stringify(data));
+      return false;
+    }
+
+    persistMessage({
+      tenantId,
+      direction: 'OUT',
+      contactPhone: formatPhoneNumber(to),
+      body: text,
+      messageType: 'text',
+      wamid: data?.messages?.[0]?.id ?? null,
+      status: 'sent',
+    });
+
+    return true;
   } catch (err) {
     console.error('[MetaWhatsApp Freeform Exception]', err.message);
     return false;

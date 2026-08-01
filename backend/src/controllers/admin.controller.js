@@ -549,7 +549,7 @@ export const updateOrderStatus = async (req, res) => {
     if (order.status !== status && ['ready', 'delivering', 'delivered', 'cancelled'].includes(status)) {
       const tenantId = getTenantId(req);
       getTenantBranding(tenantId).then((branding) => {
-        const params = { customerName: order.customer_name, orderId: id, brandName: branding.brandName };
+        const params = { customerName: order.customer_name, orderId: id, brandName: branding.brandName, tenantId };
         const send = status === 'delivered'
           ? sendOrderDelivered(order.customer_phone, params)
           : sendOrderStatusUpdate(order.customer_phone, { ...params, status });
