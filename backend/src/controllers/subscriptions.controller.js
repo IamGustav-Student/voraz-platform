@@ -3,11 +3,12 @@ import { query } from '../config/db.js';
 import bcrypt from 'bcrypt';
 import { initializeTenantData } from '../utils/initialization.js';
 import { clearTenantCache } from '../middleware/tenant.middleware.js';
-import { 
-  sendTrialWelcomeEmail, 
-  sendSubscriptionWelcomeEmail, 
-  sendAdminNotification 
+import {
+  sendTrialWelcomeEmail,
+  sendSubscriptionWelcomeEmail,
+  sendAdminNotification
 } from '../utils/mailer.js';
+import { checkCouponValid, markCouponUsed } from '../services/platformCoupons.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -377,7 +378,7 @@ export const createPublicCheckout = async (req, res) => {
 
 // ── Renovar checkout (comercio existente, desde la landing) ───────────────────
 export const createRenewCheckout = async (req, res) => {
-  const { subdomain, plan_type, subscription_period, admin_email, admin_password } = req.body;
+  const { subdomain, plan_type, subscription_period, admin_email, admin_password, coupon_code } = req.body;
 
   if (!subdomain || !plan_type || !admin_email || !admin_password)
     return res.status(400).json({ status: 'error', message: 'subdomain, plan_type, admin_email y admin_password son requeridos.' });
@@ -421,8 +422,19 @@ export const createRenewCheckout = async (req, res) => {
     // 4. Preparar MercadoPago
     const prices = getPrices(config);
     const period = subscription_period || 'monthly';
-    const amount = prices[plan_type][period] || prices[plan_type].monthly;
+    let amount = prices[plan_type][period] || prices[plan_type].monthly;
     const periodLabel = period === 'annual' ? 'anual' : 'mensual';
+
+    // Cupón opcional (ProgramadorGS → dueño de negocio, ej: aniversario).
+    // Se valida acá y se guarda en subscription_payments para que el
+    // webhook, al confirmar el pago, sepa qué cupón marcar como usado.
+    let validatedCouponCode = null;
+    if (coupon_code) {
+      const result = await checkCouponValid(coupon_code, cleanSub);
+      if (!result.valid) return res.status(400).json({ status: 'error', message: result.error });
+      amount = Number((amount * (1 - result.coupon.discount_percent / 100)).toFixed(2));
+      validatedCouponCode = result.coupon.code;
+    }
 
     const sandbox = config.mp_sandbox_mode === 'true';
     const mp = new MercadoPagoConfig({ accessToken: mpToken });
@@ -454,9 +466,9 @@ export const createRenewCheckout = async (req, res) => {
     const preference = await preferenceClient.create({ body: preferenceBody });
 
     await query(
-      `INSERT INTO subscription_payments (store_id, tenant_id, mp_payment_id, amount, plan_type, period, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')`,
-      [storeId, cleanSub, preference.id, amount, plan_type, period]
+      `INSERT INTO subscription_payments (store_id, tenant_id, mp_payment_id, amount, plan_type, period, status, coupon_code)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)`,
+      [storeId, cleanSub, preference.id, amount, plan_type, period, validatedCouponCode]
     );
 
     res.status(200).json({
@@ -649,10 +661,13 @@ export const handleSubscriptionWebhook = async (req, res) => {
       );
     }
 
-    await query(
-      `UPDATE subscription_payments SET status='approved', mp_payment_id=$1 WHERE mp_payment_id=$2`,
+    const updatedPayment = await query(
+      `UPDATE subscription_payments SET status='approved', mp_payment_id=$1 WHERE mp_payment_id=$2 RETURNING coupon_code`,
       [String(payment.id), String(data.id)]
     );
+    if (updatedPayment.rows[0]?.coupon_code) {
+      await markCouponUsed(updatedPayment.rows[0].coupon_code);
+    }
 
     console.log(`✅ Suscripción aprobada: tenant=${tenantId} plan=${planType} period=${period}`);
     

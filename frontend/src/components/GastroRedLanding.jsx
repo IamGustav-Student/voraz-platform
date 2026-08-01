@@ -241,7 +241,7 @@ function CheckoutModal({ plan, onClose }) {
         name: '', subdomain: '', admin_email: '',
         admin_name: '', admin_password: '',
         slogan: '', subscription_period: 'monthly',
-        address: '', whatsapp: ''
+        address: '', whatsapp: '', coupon_code: ''
     };
     const [form, setForm] = useState(EMPTY);
     const [mode, setMode] = useState('new'); // 'new' | 'renew'
@@ -389,6 +389,12 @@ function CheckoutModal({ plan, onClose }) {
                         <input placeholder="Nombre del restaurante *" value={form.name}
                             onChange={e => set('name', e.target.value)} required={mode === 'new'}
                             className="w-full px-4 py-3 text-sm text-white border bg-black/30 border-white/10 rounded-xl focus:outline-none focus:border-red-500" />
+                    )}
+
+                    {mode === 'renew' && (
+                        <input placeholder="Cupón de descuento (opcional)" value={form.coupon_code}
+                            onChange={e => set('coupon_code', e.target.value.toUpperCase())}
+                            className="w-full px-4 py-3 text-sm text-white border bg-black/30 border-white/10 rounded-xl focus:outline-none focus:border-red-500 uppercase placeholder:normal-case placeholder:text-gray-500" />
                     )}
 
                     <div>
