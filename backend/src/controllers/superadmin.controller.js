@@ -128,6 +128,7 @@ export const createTenant = async (req, res) => {
   const {
     name, brand_name, subdomain, custom_domain, plan_type, subscription_period,
     admin_email, brand_color_primary, brand_color_secondary, brand_logo_url, slogan,
+    address, whatsapp,
   } = req.body;
 
   if (!name || !subdomain) {
